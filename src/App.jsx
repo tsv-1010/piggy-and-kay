@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Sparkles, Heart, Star, Check, Instagram, Twitter, Facebook, Youtube, Download, AlertCircle, ArrowDown } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Sparkles, Heart, Star, Check, Instagram, Twitter, Facebook, Youtube, Download, AlertCircle, ArrowLeft } from 'lucide-react';
 
 /**
  * PIGGY & KAY - THE SPARKLE WITHIN
@@ -12,59 +12,101 @@ const GOOGLE_SHEET_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzdi0V
 const BACKEND_API_URL = import.meta.env.VITE_BACKEND_API_URL || "/api"; 
 
 const FONTS = {
-  head: "font-['Comic_Neue',_'Bubblegum_Sans',_sans-serif]",
+  head: "font-['Bubblegum_Sans',_sans-serif]",
+  title: "font-['Great_Vibes',_cursive]",
+  // TODO: swap for the exact interior font used in the book if available
+  book: "font-['Libre_Baskerville',_Georgia,_serif]",
   body: "font-['Nunito',_sans-serif]",
 };
 
+// Cream used in all of the book illustrations — page background matches so art blends seamlessly
+const CREAM = '#FBF8EE';
+const INK = '#46648A'; // dusty blue from the cover lettering (5.7:1 on cream)
+// Primary button rose #C04D78 (from Piggy) — white text passes WCAG AA (4.6:1)
+
+const BOOK_PRICE = 20; // USD — must match api/create-checkout-session.js
+
+// TODO: fill in before launch — footer links only render when set
+const SITE_LINKS = {
+  instagram: '',
+  email: '',
+};
+
+// Class strings must be literal so Tailwind can detect them (#C04D78 = rose, #46648A = INK)
+const BTN_PRIMARY = 'bg-[#C04D78] hover:bg-[#A83F66] text-white font-bold rounded-full shadow-lg transition-colors duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#C04D78]/40';
+const BTN_SECONDARY = 'bg-white/80 hover:bg-white font-bold rounded-full border-2 transition-colors duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#46648A]/30';
+
+// Drop new artwork into /public/images using these names (w/h = intrinsic size, prevents layout shift)
+const IMAGES = {
+  snowAngels: { src: '/images/snow-angels.jpeg', width: 1021, height: 1032 },
+  peekInside: { src: '/images/peek-inside-squirrel.jpeg', width: 1820, height: 1320 },
+  authorPhoto: { src: '/images/amanda-and-piggy.png', width: 622, height: 921 },
+  noses: { src: '/images/piggy-kay-noses.jpeg', width: 996, height: 1245 },
+  cover: { src: '/images/PiggyKayWS_Cover.png', width: 1180, height: 1485 },
+};
+
+const PEEK_INSIDE_VERSES = [
+  ['“It isn’t fair, Piggy! He’s ruining our day.', 'He grabs what he wants, and he runs right away!”'],
+  ['“When moments feel tricky, or things fall apart,', 'That’s when we look deeper inside our own heart.”'],
+  ['“The earth grows its treasures for all living there,', 'So we borrow from nature and learn how to share.”'],
+];
+
 // --- COMPONENTS ---
 
-const RibbonHeader = () => {
-  const [fontSize, setFontSize] = useState(48);
+const TitleHeader = () => (
+  <header className="w-full text-center shrink-0">
+    <p className={`${FONTS.title} text-2xl md:text-4xl leading-tight`} style={{ color: INK }}>
+      Piggy &amp; Kay
+    </p>
+    <h1 className={`${FONTS.title} text-5xl sm:text-6xl md:text-7xl md:tall:text-8xl leading-[1.1]`} style={{ color: INK }}>
+      A Winter Sparkle
+    </h1>
+  </header>
+);
 
-  useEffect(() => {
-    const updateFontSize = () => {
-      // Dynamic sizing based on viewport width
-      // Mobile (< 640px): 56px, Tablet (640-768px): 80px, Desktop (≥ 768px): 96px
-      if (window.innerWidth < 640) {
-        setFontSize(56);
-      } else if (window.innerWidth < 768) {
-        setFontSize(80);
-      } else {
-        setFontSize(96);
-      }
-    };
-    updateFontSize();
-    window.addEventListener('resize', updateFontSize);
-    return () => window.removeEventListener('resize', updateFontSize);
-  }, []);
-
-
-  return (
-    <div className="relative w-full max-w-4xl mx-auto -mb-4 md:-mb-8 z-20">
-      <div className="flex justify-center items-center relative group">
-        <h1 
-          className={`${FONTS.head} font-bold tracking-wider text-center drop-shadow-lg`}
-          style={{
-            fontSize: `${fontSize}px`,
-            backgroundImage: 'linear-gradient(to right, #FFB6C1, #FFFFFF)',
-            backgroundClip: 'text',
-            WebkitBackgroundClip: 'text',
-            WebkitTextFillColor: 'transparent',
-            filter: 'drop-shadow(2px 2px 2px rgba(0,0,0,0.1))'
-          }}
-        >
-          Piggy & Kay
-        </h1>
-        
-        {/* Sparkle effects around the text */}
-        <div className="absolute -top-8 left-1/4 w-2 h-2 bg-yellow-300 rounded-full animate-pulse" style={{animationDelay: '0s'}}></div>
-        <div className="absolute -top-6 right-1/4 w-1.5 h-1.5 bg-yellow-300 rounded-full animate-pulse" style={{animationDelay: '0.5s'}}></div>
-        <div className="absolute top-2 right-0 w-1 h-1 bg-yellow-200 rounded-full animate-pulse" style={{animationDelay: '1s'}}></div>
-        <div className="absolute top-0 left-0 w-1.5 h-1.5 bg-yellow-300 rounded-full animate-pulse" style={{animationDelay: '1.5s'}}></div>
+const StoryImage = ({ image, alt, className = '', priority = false, ...rest }) => {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <div className={`${className} flex items-center justify-center min-h-[140px] rounded-2xl border-2 border-dashed border-slate-300 text-slate-500 text-sm p-6 text-center`}>
+        Add image: public{image.src}
       </div>
-    </div>
+    );
+  }
+  return (
+    <img
+      src={image.src}
+      width={image.width}
+      height={image.height}
+      alt={alt}
+      loading={priority ? 'eager' : 'lazy'}
+      fetchpriority={priority ? 'high' : 'auto'}
+      decoding={priority ? 'sync' : 'async'}
+      onError={() => setFailed(true)}
+      className={className}
+      {...rest}
+    />
   );
 };
+
+const CtaButtons = ({ onOrder, onWaitlist, className = 'sm:justify-center' }) => (
+  <div className={`grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3 sm:items-center w-full ${className}`}>
+    <button
+      onClick={onOrder}
+      className={`${BTN_PRIMARY} whitespace-nowrap text-[15px] sm:text-lg px-3 sm:px-8 py-3 sm:py-4 flex items-center justify-center gap-2`}
+    >
+      Order the Book
+      <Sparkles size={18} className="hidden sm:inline text-yellow-100" aria-hidden="true" />
+    </button>
+    <button
+      onClick={onWaitlist}
+      className={`${BTN_SECONDARY} whitespace-nowrap text-[15px] sm:text-lg px-3 sm:px-8 py-3 sm:py-4`}
+      style={{ color: INK, borderColor: INK }}
+    >
+      Join the Waitlist
+    </button>
+  </div>
+);
 
 const SparkleCursor = () => {
   const [sparkles, setSparkles] = useState([]);
@@ -82,7 +124,8 @@ const SparkleCursor = () => {
       };
       setSparkles(prev => [...prev.slice(-15), newSparkle]); 
     };
-    if (window.matchMedia("(pointer: fine)").matches) window.addEventListener('mousemove', handleMouseMove);
+    const allowSparkles = window.matchMedia("(pointer: fine)").matches && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (allowSparkles) window.addEventListener('mousemove', handleMouseMove);
     return () => window.removeEventListener('mousemove', handleMouseMove);
   }, []);
 
@@ -94,21 +137,96 @@ const SparkleCursor = () => {
   return (
     <div className="pointer-events-none fixed inset-0 z-[100] overflow-hidden">
       {sparkles.map(s => (
-        <div key={s.id} className="absolute rounded-full bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.8)] animate-cursor-sparkle" style={{ ...s.style, width: s.size, height: s.size }} />
+        <div key={s.id} className="absolute rounded-full bg-amber-200 shadow-[0_0_8px_2px_rgba(253,230,138,0.8)] animate-cursor-sparkle" style={{ ...s.style, width: s.size, height: s.size }} />
       ))}
     </div>
   );
 };
 
-const SparkleBackground = () => {
+// --- SNOW ---
+const rand = (min, max) => Math.random() * (max - min) + min;
+
+// Six-point crystal echoing the snowflakes drawn in the illustrations
+const SnowCrystal = ({ size }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#A9C1DD" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+    <path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M12 2l-2.2 2.2M12 2l2.2 2.2M12 22l-2.2-2.2M12 22l2.2-2.2" />
+  </svg>
+);
+
+const SnowDot = ({ size, blur = 0 }) => (
+  <div
+    className="rounded-full bg-white"
+    style={{ width: size, height: size, boxShadow: '0 0 3px 1px rgba(110, 140, 185, 0.35)', filter: blur ? `blur(${blur}px)` : undefined }}
+  />
+);
+
+// Far → near: small/slow/soft in the back, bigger/faster/crisper up front
+const SNOW_LAYERS = [
+  { count: 18, size: [2, 3], opacity: 0.55, duration: [18, 26], sway: 8, blur: 1 },
+  { count: 12, size: [4, 6], opacity: 0.75, duration: [12, 18], sway: 16, blur: 0 },
+  { count: 6, size: [8, 12], opacity: 0.9, duration: [9, 13], sway: 26, blur: 0, crystals: true },
+];
+
+// Fixed page-wide snowfall behind all content. Memoized so flakes don't jump on re-render (e.g. typing in the form).
+const Snowfall = () => {
+  const flakes = useMemo(() => {
+    const scale = window.matchMedia('(max-width: 640px)').matches ? 0.6 : 1; // fewer flakes on phones (battery)
+    return SNOW_LAYERS.flatMap((layer, li) =>
+      [...Array(Math.round(layer.count * scale))].map((_, i) => {
+        const duration = rand(...layer.duration);
+        return {
+          key: `${li}-${i}`,
+          left: `${rand(0, 100)}%`,
+          size: Math.round(rand(...layer.size)),
+          opacity: layer.opacity,
+          blur: layer.blur,
+          crystal: layer.crystals && i % 2 === 0,
+          duration: `${duration}s`,
+          delay: `${-rand(0, duration)}s`, // negative delay = already mid-fall on page load
+          swayDuration: `${rand(3, 6)}s`,
+          sway: `${layer.sway}px`,
+        };
+      })
+    );
+  }, []);
+
   return (
-    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-      <div className="absolute inset-0 bg-gradient-to-b from-[#5e9aff] to-white opacity-90" />
-      {[...Array(20)].map((_, i) => (
-        <div key={i} className="absolute rounded-full bg-white blur-[1px] opacity-40 animate-float" style={{ left: `${Math.random() * 100}%`, top: `${Math.random() * 100}%`, width: `${Math.random() * 6 + 2}px`, height: `${Math.random() * 6 + 2}px`, animationDuration: `${Math.random() * 5 + 5}s`, animationDelay: `${Math.random() * 5}s` }} />
-      ))}
-      {[...Array(30)].map((_, i) => (
-        <div key={`snow-${i}`} className="absolute rounded-full bg-white opacity-70 animate-fall" style={{ left: `${Math.random() * 100}%`, top: `-10px`, width: `${Math.random() * 4 + 2}px`, height: `${Math.random() * 4 + 2}px`, animationDuration: `${Math.random() * 10 + 10}s`, animationDelay: `${Math.random() * 10}s` }} />
+    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0" style={{ backgroundColor: CREAM }} aria-hidden="true">
+      <div className="snow-layer">
+        {flakes.map(f => (
+          <div key={f.key} className="absolute top-0 snow-fall" style={{ left: f.left, opacity: f.opacity, animationDuration: f.duration, animationDelay: f.delay }}>
+            <div className="snow-sway" style={{ '--sway': f.sway, animationDuration: f.swayDuration, animationDelay: f.delay }}>
+              {f.crystal ? <SnowCrystal size={f.size + 4} /> : <SnowDot size={f.size} blur={f.blur} />}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// A few flakes drifting over an illustration. Clipped to the image, so they can never cover text.
+const IllustrationSnow = ({ count = 6 }) => {
+  const flakes = useMemo(() => [...Array(count)].map((_, i) => {
+    const duration = rand(7, 12);
+    return {
+      key: i,
+      left: `${rand(5, 95)}%`,
+      size: Math.round(rand(3, 6)),
+      duration: `${duration}s`,
+      delay: `${-rand(0, duration)}s`,
+      swayDuration: `${rand(3, 5)}s`,
+    };
+  }), [count]);
+
+  return (
+    <div className="snow-layer absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+      {flakes.map(f => (
+        <div key={f.key} className="absolute inset-0 illus-snow-fall" style={{ animationDuration: f.duration, animationDelay: f.delay }}>
+          <div className="absolute top-0 snow-sway" style={{ left: f.left, '--sway': '10px', animationDuration: f.swayDuration }}>
+            <SnowDot size={f.size} />
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -140,69 +258,152 @@ const PiggyAndKayHero = ({ className, id }) => {
   );
 };
 
-// --- NEW AUTHOR BIO SECTION ---
-const AuthorSection = () => {
-  const [isVisible, setIsVisible] = useState(false);
-  const sectionRef = useRef(null);
+const SectionHeading = ({ id, children }) => (
+  <h2 id={id} className={`${FONTS.title} text-5xl md:text-6xl text-center mb-6 md:mb-8`} style={{ color: INK }}>
+    {children}
+  </h2>
+);
 
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true);
-        }
-      },
-      { threshold: 0.2 } // Trigger when 20% visible
-    );
-    if (sectionRef.current) observer.observe(sectionRef.current);
-    return () => { if (sectionRef.current) observer.unobserve(sectionRef.current); };
-  }, []);
+// Little "page turn" ornament between sections
+const Divider = () => (
+  <p aria-hidden="true" className="text-2xl select-none opacity-70" style={{ color: INK }}>✧</p>
+);
 
-  return (
-    // Reduced spacing here: my-8 md:my-12 (was my-24)
-    <div ref={sectionRef} className="relative w-full max-w-4xl mx-auto my-8 md:my-12 min-h-[400px] perspective-1000">
-      {/* Visual Page Turn Effect Container */}
-      <div 
-        className={`bg-white/80 backdrop-blur-md p-8 md:p-12 rounded-3xl shadow-2xl border border-white transition-all duration-1000 ease-out transform ${isVisible ? 'translate-y-0 rotate-0 opacity-100' : 'translate-y-24 rotate-3 opacity-0 origin-bottom-right'}`}
-        style={{
-            // "Page Turn" feel: Starts slightly rotated from bottom right, then flattens out
-            transformOrigin: 'bottom right',
-        }}
-      >
-        <div className="flex flex-col md:flex-row gap-8 items-center">
-            {/* Author Photo */}
-            <div className="w-32 h-32 md:w-48 md:h-48 shrink-0 relative">
-                <div className="absolute inset-0 bg-yellow-200 rounded-full blur-md opacity-50 animate-pulse"></div>
-                <img 
-                    src="/images/amanda.jpg" 
-                    alt="Author" 
-                    className="w-full h-full object-cover rounded-full border-4 border-white shadow-md relative z-10" 
-                />
-            </div>
-            
-            {/* Bio Text */}
-            <div className="flex-1 space-y-4 text-center md:text-left">
-                <div className="inline-block bg-pink-100 text-pink-600 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest mb-2">
-                    Meet the Author
-                </div>
-                <h3 className={`${FONTS.head} text-3xl font-bold text-slate-800`}>
-                    Inspired by Real Magic
-                </h3>
-                <p className="text-slate-600 leading-relaxed italic">
-                    "I wrote Piggy & Kay to explore the wisdom of looking inward through the whimsical eyes of a child, where a stuffed animal isn't just a toy, but a beloved friend that helps make sense of things. In a rapidly evolving world overflowing with information, Piggy reminds us all that amidst all the noise, our inner truth remains peaceful. We simply must be brave enough to slow down and listen to the sparkle within."
-                </p>
-                <div className="pt-4">
-                    <p className="font-handwriting text-2xl text-slate-500">- Amanda & The Real Piggy</p>
-                </div>
-            </div>
+// --- PEEK INSIDE ---
+const PeekInside = () => (
+  <section aria-labelledby="peek-inside" className="w-full max-w-3xl mx-auto">
+    <SectionHeading id="peek-inside">Peek Inside</SectionHeading>
+
+    {/* Full illustration always visible — no cropping. Edge-to-edge on phones (cream blends into the page). */}
+    <div className="relative -mx-6 sm:mx-0">
+      <StoryImage
+        image={IMAGES.peekInside}
+        alt="A squirrel running away with the snowman's arm while Piggy and Kay look on"
+        className="block w-full h-auto"
+      />
+      <IllustrationSnow count={5} />
+    </div>
+
+    <div className={`${FONTS.book} text-center text-slate-700 text-base sm:text-lg md:text-xl leading-[2] mt-10 px-1 text-balance`}>
+      {PEEK_INSIDE_VERSES.map((verse, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && <p aria-hidden="true" className="my-6 tracking-[0.3em]">…</p>}
+          <p>
+            <span className="block">{verse[0]}</span>
+            <span className="block">{verse[1]}</span>
+          </p>
+        </React.Fragment>
+      ))}
+    </div>
+  </section>
+);
+
+// --- BUY BOX ---
+const BuyBox = ({ onOrder, onWaitlist }) => (
+  <section aria-labelledby="buy-box" className="w-full max-w-3xl mx-auto bg-white/70 rounded-[2rem] shadow-xl border border-white p-6 md:p-8 flex flex-col sm:flex-row items-center gap-6 md:gap-8">
+    <StoryImage
+      image={IMAGES.cover}
+      alt="Book cover of Piggy & Kay: A Winter Sparkle"
+      className="w-36 md:w-44 h-auto rounded-lg shadow-2xl shrink-0"
+    />
+    <div className="flex-1 min-w-0 w-full text-center sm:text-left space-y-2">
+      <h2 id="buy-box" className="text-xl md:text-2xl font-extrabold text-slate-800">
+        Piggy &amp; Kay: A Winter Sparkle
+      </h2>
+      <p className="text-slate-600">Hardcover First Edition • Ages 3–7</p>
+      <p className="text-3xl font-extrabold" style={{ color: INK }}>
+        ${BOOK_PRICE} <span className="text-base font-semibold text-slate-600">USD</span>
+      </p>
+      <p className="text-sm text-slate-600 pb-2">Save 10% on 3+ copies • 15% on 5+ — perfect for gifting</p>
+      <CtaButtons onOrder={onOrder} onWaitlist={onWaitlist} className="sm:justify-start" />
+    </div>
+  </section>
+);
+
+// --- FOOTER ---
+const Footer = () => (
+  <footer className="w-full mt-16 pt-8 border-t border-slate-200 text-center text-sm text-slate-600 space-y-3">
+    {(SITE_LINKS.instagram || SITE_LINKS.email) && (
+      <div className="flex justify-center items-center gap-6">
+        {SITE_LINKS.instagram && (
+          <a href={SITE_LINKS.instagram} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-semibold hover:underline" style={{ color: INK }}>
+            <Instagram size={18} aria-hidden="true" /> Instagram
+          </a>
+        )}
+        {SITE_LINKS.email && (
+          <a href={`mailto:${SITE_LINKS.email}`} className="font-semibold hover:underline" style={{ color: INK }}>
+            Contact
+          </a>
+        )}
+      </div>
+    )}
+    <p>We only use your email to share Piggy &amp; Kay news. Unsubscribe anytime.</p>
+    <p>© {new Date().getFullYear()} Piggy &amp; Kay. All rights reserved.</p>
+  </footer>
+);
+
+// --- MEET THE AUTHOR ---
+const AuthorSection = () => (
+  <section aria-labelledby="meet-author" className="w-full max-w-3xl mx-auto">
+    <SectionHeading id="meet-author">Meet the Author</SectionHeading>
+
+    {/* Side by side on every screen size — both frames are 4:5 so the real & storybook pair line up */}
+    <div className="grid grid-cols-2 gap-3 sm:gap-6 items-start">
+      <figure>
+        {/* Bottom-weighted crop trims the empty space above Amanda's head */}
+        <div className="aspect-[4/5] overflow-hidden rounded-2xl sm:rounded-3xl shadow-lg">
+          <StoryImage
+            image={IMAGES.authorPhoto}
+            alt="Amanda Kay holding the real Piggy against her cheek"
+            className="w-full h-full object-cover"
+            style={{ objectPosition: '50% 80%' }}
+          />
         </div>
+        <figcaption className={`${FONTS.book} mt-3 text-sm sm:text-base italic text-slate-600 text-center`}>
+          The real Piggy &amp; Kay
+        </figcaption>
+      </figure>
+      <figure>
+        <div className="relative aspect-[4/5]">
+          <StoryImage
+            image={IMAGES.noses}
+            alt="Illustration of Piggy and Kay touching noses"
+            className="w-full h-full object-contain"
+          />
+          <IllustrationSnow count={4} />
+        </div>
+        <figcaption className={`${FONTS.book} mt-3 text-sm sm:text-base italic text-slate-600 text-center`}>
+          The storybook Piggy &amp; Kay
+        </figcaption>
+      </figure>
+    </div>
 
-        {/* Decorative page corner */}
-        <div className="absolute bottom-0 right-0 w-16 h-16 bg-gradient-to-tl from-slate-200 to-transparent opacity-20 pointer-events-none rounded-br-3xl"></div>
+    {/* Letter: left-aligned body for readability, centered heading + sign-off */}
+    <div className={`${FONTS.book} max-w-prose mx-auto text-slate-700 text-lg leading-[1.8] mt-14`}>
+      <h3 className={`${FONTS.title} text-4xl md:text-5xl mb-8 text-center`} style={{ color: INK }}>
+        ✧ Meet the Real Piggy &amp; Kay ✧
+      </h3>
+      <div className="space-y-5 text-left">
+      <p>Long before Piggy lived within the pages of a storybook, he lived in the arms of a little girl named Amanda Kay.</p>
+      <p>The little girl in these stories borrowed my middle name. Piggy came as himself.</p>
+      <p>As a professional athlete representing Canada, I have spent years exploring the intricacies of my own mind and the curious relationship between my thoughts, emotions and behaviours.</p>
+      <p>Among the most valuable lessons I have learned is how to keep one difficult moment from becoming an entire day.</p>
+      <p>What a gift, I thought, to encounter such wisdom in childhood, tucked between the pages of a bedtime story.</p>
+      <p>And so began the adventures of Piggy and Kay.</p>
+      <p>My hope is that the wisdom children first discover within these pages, they will one day recognize within themselves.</p>
+      </div>
+      <div className="text-center mt-8 space-y-5">
+        <p className="italic">Their very own sparkle within.</p>
+        <p aria-hidden="true" className="text-2xl" style={{ color: INK }}>✧</p>
+        <div>
+          <p>With love and a little wonder,</p>
+          <p className={`${FONTS.title} text-4xl md:text-5xl mt-3 leading-tight`} style={{ color: INK }}>Amanda Kay van Uden</p>
+          <p className={`${FONTS.title} text-3xl md:text-4xl leading-tight`} style={{ color: INK }}>&amp; the real Piggy</p>
+        </div>
       </div>
     </div>
-  );
-};
+  </section>
+);
 
 // --- MAIN APP ---
 
@@ -240,115 +441,138 @@ export default function App() {
 
   const scrollToForm = () => {
     document.getElementById('join-section').scrollIntoView({ behavior: 'smooth' });
+    setTimeout(() => document.getElementById('join-first-name')?.focus({ preventScroll: true }), 600);
   };
+
+  const goToOrder = () => {
+    setView('preorder');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Mobile sticky "Order" bar only appears once the hero buttons have scrolled out of view
+  const heroCtaRef = useRef(null);
+  const [showSticky, setShowSticky] = useState(false);
+  useEffect(() => {
+    if (view !== 'landing' || !heroCtaRef.current) return;
+    const observer = new IntersectionObserver(([entry]) => setShowSticky(!entry.isIntersecting));
+    observer.observe(heroCtaRef.current);
+    return () => observer.disconnect();
+  }, [view]);
+
+  const inputClass = "w-full px-4 py-3 text-base rounded-xl border border-slate-200 bg-white/90 focus:bg-white focus:ring-2 focus:ring-[#C04D78]/40 focus:border-[#C04D78] focus:outline-none transition";
 
   return (
     <div className={`min-h-screen relative text-slate-800 ${FONTS.body} selection:bg-pink-200 cursor-auto overflow-x-hidden`}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Bubblegum+Sans&family=Nunito:wght@400;600;800&display=swap');
-        @keyframes float { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-20px); } }
-        @keyframes fall { 0% { transform: translateY(0); opacity: 0; } 10% { opacity: 0.8; } 100% { transform: translateY(100vh); opacity: 0; } }
-        @keyframes gentle-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
-        @keyframes cursor-sparkle { 0% { transform: scale(0) translate(0,0); opacity: 0; } 20% { opacity: 1; transform: scale(1); } 100% { transform: scale(0) translate(10px, 10px); opacity: 0; } }
-        @keyframes spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-        .animate-float { animation: float 6s ease-in-out infinite; }
-        .animate-fall { animation: fall linear infinite; }
-        .animate-bounce-gentle { animation: gentle-bounce infinite ease-in-out; }
-        .animate-cursor-sparkle { animation: cursor-sparkle 0.8s forwards; }
-        .animate-spin-slow { animation: spin-slow 8s linear infinite; }
-        .perspective-1000 { perspective: 1000px; }
-      `}</style>
-
-      <SparkleBackground />
+      <Snowfall />
       <SparkleCursor />
 
-      {/* Added pb-32 on mobile to account for sticky footer */}
-      <main className="relative z-10 max-w-5xl mx-auto px-6 pt-6 pb-32 md:pb-12 min-h-screen flex flex-col">
+      {/* pb-28 on mobile leaves room for the sticky order bar */}
+      <main className={`relative z-10 max-w-5xl mx-auto px-6 pb-28 md:pb-12 min-h-screen flex flex-col ${view === 'landing' ? 'pt-0' : 'pt-6'}`}>
         
-        <div className="w-full flex justify-center pt-4 md:pt-8 pb-4">
-          <RibbonHeader />
-        </div>
+        {view !== 'landing' && (
+          <div className="w-full flex justify-center pt-4 md:pt-8 pb-2">
+            <TitleHeader />
+          </div>
+        )}
 
         {view === 'landing' && (
-          <div className="animate-in fade-in slide-in-from-bottom-8 duration-700 w-full flex-grow flex flex-col items-center">
+          <div className="w-full flex-grow flex flex-col items-center gap-12 md:gap-16">
             
-            {/* SECTION 1: HERO (Intro Only) */}
-            <div className="flex flex-col md:flex-row items-center gap-8 md:gap-12 w-full mb-12">
-              
-              <div className="w-full md:w-1/2 relative group order-1 md:order-1">
-                <div className="absolute inset-0 bg-white/40 rounded-full blur-3xl opacity-50 group-hover:opacity-70 transition-opacity duration-1000"></div>
-                <PiggyAndKayHero className="w-full h-auto transform transition hover:scale-105 duration-700 animate-bounce-gentle" />
+            {/* SECTION 1: HERO — exactly one screen tall. Image takes whatever height is left, so the buttons are never below the fold. */}
+            <section className="hero-fit w-full flex flex-col items-center text-center pt-3 pb-4 md:pt-6 md:pb-6">
+              <TitleHeader />
+
+              <div className="relative flex-1 min-h-[140px] w-full my-2 md:my-3">
+                <div className="fit-box absolute inset-0 flex items-center justify-center">
+                  <div className="relative" style={{ width: `min(100cqw, calc(100cqh * ${IMAGES.snowAngels.width} / ${IMAGES.snowAngels.height}), 640px)`, aspectRatio: `${IMAGES.snowAngels.width} / ${IMAGES.snowAngels.height}` }}>
+                    <StoryImage
+                      image={IMAGES.snowAngels}
+                      alt="Piggy and Kay making snow angels together"
+                      className="block w-full h-full object-contain"
+                      priority
+                    />
+                    <IllustrationSnow count={6} />
+                  </div>
+                </div>
               </div>
 
-              <div className="w-full md:w-1/2 space-y-6 text-center md:text-left order-2 md:order-2">
-                <div className="inline-flex items-center gap-2 bg-white/60 backdrop-blur-sm px-4 py-1.5 rounded-full text-sm font-semibold text-purple-600 shadow-sm border border-purple-100 mx-auto md:mx-0">
-                  <Sparkles size={16} className="animate-pulse text-yellow-400" />
-                  <span>psssst...Piggy wants to tell you a secret: YOU'RE INVITED!</span>
-                </div>
-                
-                <h2 className={`${FONTS.head} text-4xl md:text-5xl lg:text-6xl font-bold leading-tight text-slate-800`}>
-                   The book series your inner child has been waiting for.
-                </h2>
-                
-                <p className="text-lg md:text-xl text-slate-600 leading-relaxed max-w-lg mx-auto md:mx-0">
-                   Come along on this heart-warming adventure as a curious young girl named Kay, and her wise friend Piggy, explore the world with wonder and uncover the sparkle within.
+              <div className={`${FONTS.book} shrink-0 space-y-2 md:space-y-3 text-slate-700 max-w-2xl px-1 text-balance`}>
+                <p className="text-lg md:text-xl italic leading-snug">
+                  For every little one who’s ever said, ‘It isn’t fair!’
                 </p>
-
-                {/* Desktop "Jump to Form" Button */}
-                <div className="hidden md:flex pt-4">
-                    <button 
-                      onClick={scrollToForm}
-                      className="bg-white text-slate-600 font-bold px-6 py-3 rounded-full shadow-sm border border-slate-200 hover:shadow-md hover:border-pink-300 transition flex items-center gap-2"
-                    >
-                      <ArrowDown size={18} />
-                      Join the Waitlist
-                    </button>
-                </div>
+                <p className="text-base sm:text-lg leading-relaxed">
+                  A whimsical winter adventure about navigating big feelings, discovering new perspectives and finding the sparkle within.
+                </p>
+                <p className={`${FONTS.body} text-xs sm:text-sm font-bold uppercase tracking-[0.25em]`} style={{ color: INK }}>
+                  Ages 3–7
+                </p>
               </div>
-            </div>
 
-            {/* SECTION 2: AUTHOR BIO (Revealed on Scroll) */}
+              <div ref={heroCtaRef} className="shrink-0 mt-4 md:mt-5 w-full max-w-xl">
+                <CtaButtons onOrder={goToOrder} onWaitlist={scrollToForm} />
+              </div>
+            </section>
+
+            {/* SECTION 2: PEEK INSIDE */}
+            <PeekInside />
+
+            {/* SECTION 3: BUY BOX (second CTA, right after Peek Inside) */}
+            <BuyBox onOrder={goToOrder} onWaitlist={scrollToForm} />
+
+            <Divider />
+
+            {/* SECTION 4: MEET THE AUTHOR */}
             <AuthorSection />
 
-            {/* SECTION 3: SIGN UP FORM */}
-            <div id="join-section" className="w-full max-w-4xl mx-auto flex flex-col md:flex-row items-center gap-12 bg-white/60 backdrop-blur-lg p-8 rounded-[2rem] shadow-xl border border-white relative overflow-hidden">
+            <Divider />
+
+            {/* SECTION 5: EMAIL SIGN UP */}
+            <div id="join-section" className="scroll-mt-8 w-full max-w-4xl mx-auto flex flex-col md:flex-row items-center gap-8 md:gap-12 bg-white/60 backdrop-blur-lg p-8 rounded-[2rem] shadow-xl border border-white relative overflow-hidden">
                 {/* Decorative BG element */}
                 <div className="absolute top-0 right-0 w-64 h-64 bg-pink-200 rounded-full blur-3xl opacity-20 -translate-y-1/2 translate-x-1/2"></div>
 
                 <div className="w-full md:w-1/2 text-center md:text-left relative z-10">
-                    <h3 className={`${FONTS.head} text-3xl font-bold text-slate-800 mb-2`}>
-                        Be the first to know.
-                    </h3>
+                    <h2 className={`${FONTS.title} text-4xl md:text-5xl mb-2`} style={{ color: INK }}>
+                        Join the Sparkle Club
+                    </h2>
                     <p className="text-slate-600">
-                        Piggy & Kay arrive January 2026. Join the Sparkle Club to get early access to the First Edition.
+                        Be the first to hear about new Piggy &amp; Kay adventures, signed copies and little bits of sparkle for your family.
                     </p>
                 </div>
 
                 <div className="w-full md:w-1/2 relative z-10">
                   <form id="join-form" onSubmit={handleJoin} className="space-y-4">
                     <div className="grid grid-cols-2 gap-3">
+                      <label htmlFor="join-first-name" className="sr-only">First name</label>
                       <input 
                         required
+                        id="join-first-name"
                         type="text" 
+                        autoComplete="given-name"
                         placeholder="First Name"
-                        className="w-full px-4 py-3 rounded-xl border border-pink-100 bg-white/80 focus:bg-white focus:ring-2 focus:ring-pink-300 focus:outline-none transition"
+                        className={inputClass}
                         value={userData.firstName}
                         onChange={(e) => setUserData({...userData, firstName: e.target.value})}
                       />
+                      <label htmlFor="join-last-name" className="sr-only">Last name (optional)</label>
                       <input 
-                        required
+                        id="join-last-name"
                         type="text" 
-                        placeholder="Last Name"
-                        className="w-full px-4 py-3 rounded-xl border border-pink-100 bg-white/80 focus:bg-white focus:ring-2 focus:ring-pink-300 focus:outline-none transition"
+                        autoComplete="family-name"
+                        placeholder="Last Name (optional)"
+                        className={inputClass}
                         value={userData.lastName}
                         onChange={(e) => setUserData({...userData, lastName: e.target.value})}
                       />
                     </div>
+                    <label htmlFor="join-email" className="sr-only">Email</label>
                     <input 
                       required
+                      id="join-email"
                       type="email" 
+                      autoComplete="email"
                       placeholder="Best email for magical updates"
-                      className="w-full px-4 py-3 rounded-xl border border-pink-100 bg-white/80 focus:bg-white focus:ring-2 focus:ring-pink-300 focus:outline-none transition"
+                      className={inputClass}
                       value={userData.email}
                       onChange={(e) => setUserData({...userData, email: e.target.value})}
                     />
@@ -356,7 +580,7 @@ export default function App() {
                     <button 
                       type="submit" 
                       disabled={isSubmitting}
-                      className="hidden md:flex w-full bg-gradient-to-r from-pink-400 to-purple-400 hover:from-pink-300 hover:to-purple-300 text-white font-bold text-xl py-4 rounded-xl shadow-lg transform hover:-translate-y-1 transition-all duration-300 justify-center items-center gap-2 group"
+                      className={`${BTN_PRIMARY} flex w-full text-lg md:text-xl py-4 justify-center items-center gap-2 group disabled:opacity-70`}
                     >
                       {isSubmitting ? (
                         <span className="animate-pulse">Sending magic...</span>
@@ -367,33 +591,30 @@ export default function App() {
                         </>
                       )}
                     </button>
-                    <p className="hidden md:block text-center text-xs text-slate-400 font-semibold uppercase tracking-widest">
+                    <p className="text-center text-sm text-slate-600 leading-relaxed">
+                      By joining, you’ll receive occasional emails from Amanda about Piggy &amp; Kay. Unsubscribe anytime.
+                    </p>
+                    <p className="text-center text-xs text-slate-600 font-semibold uppercase tracking-widest">
                       Piggy promises: No spam, only snacks...oh, and magic.
                     </p>
                   </form>
                 </div>
             </div>
 
-            {/* MOBILE STICKY CTA */}
-            <div className="fixed bottom-0 left-0 right-0 p-4 bg-white/90 backdrop-blur-md border-t border-pink-100 md:hidden z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)] pointer-events-auto">
+            {/* MOBILE STICKY ORDER BAR — slides in after the hero buttons scroll away */}
+            <div
+              aria-hidden={!showSticky}
+              className={`fixed bottom-0 left-0 right-0 px-3 pt-3 backdrop-blur-md border-t border-pink-100 md:hidden z-50 transition-[transform,visibility] duration-300 ${showSticky ? 'translate-y-0 visible' : 'translate-y-full invisible'}`}
+              style={{ backgroundColor: 'rgba(251, 248, 238, 0.92)', paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
+            >
                 <button 
-                  type="submit"
-                  form="join-form"
-                  disabled={isSubmitting}
-                  className="w-full bg-gradient-to-r from-pink-400 to-purple-400 hover:from-pink-300 hover:to-purple-300 text-white font-bold text-xl py-3 rounded-xl shadow-lg flex justify-center items-center gap-2 group"
+                  onClick={goToOrder}
+                  tabIndex={showSticky ? 0 : -1}
+                  className={`${BTN_PRIMARY} w-full text-lg py-3 flex justify-center items-center gap-2`}
                 >
-                  {isSubmitting ? (
-                    <span className="animate-pulse">Sending magic...</span>
-                  ) : (
-                    <>
-                      Join the Sparkle Club 
-                      <Star size={20} className="text-yellow-200 fill-yellow-200" />
-                    </>
-                  )}
+                  Order the Book
+                  <Sparkles size={18} className="text-yellow-100" aria-hidden="true" />
                 </button>
-                <p className="text-center text-[10px] text-slate-400 font-semibold uppercase tracking-widest mt-2">
-                  Piggy promises: No spam, only snacks...oh, and magic.
-                </p>
             </div>
 
           </div>
@@ -404,6 +625,7 @@ export default function App() {
           <PreOrderView 
             userData={userData} 
             toSuccess={() => setView('success')} 
+            onBack={() => setView('landing')}
           />
         )}
 
@@ -415,6 +637,7 @@ export default function App() {
           />
         )}
 
+        <Footer />
       </main>
     </div>
   );
@@ -422,12 +645,12 @@ export default function App() {
 
 // --- SUB-COMPONENTS ---
 
-function PreOrderView({ userData, toSuccess }) {
+function PreOrderView({ userData, toSuccess, onBack }) {
   const [quantity, setQuantity] = useState(1);
   const [donation, setDonation] = useState(0);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState(null);
-  const basePrice = 20;
+  const basePrice = BOOK_PRICE;
 
   const getDiscount = (qty) => {
     if (qty >= 5) return 0.15;
@@ -473,11 +696,16 @@ function PreOrderView({ userData, toSuccess }) {
   };
 
   return (
-    <div className="animate-in fade-in zoom-in-95 duration-500 max-w-2xl mx-auto w-full pt-10">
+    <div className="animate-in fade-in zoom-in-95 duration-500 max-w-2xl mx-auto w-full pt-6">
+
+      <button onClick={onBack} className="mb-6 inline-flex items-center gap-1 text-sm font-semibold hover:underline" style={{ color: INK }}>
+        <ArrowLeft size={16} /> Back to the story
+      </button>
       
       {/* Header Copy */}
       <div className="text-center mb-8 space-y-4">
-        
+        {userData.firstName ? (
+          <>
         {/* Sparkle Badge */}
         <div className="flex justify-center mb-6">
           <div className="relative w-20 h-20 flex items-center justify-center group">
@@ -503,13 +731,19 @@ function PreOrderView({ userData, toSuccess }) {
                 Secure your copy by pre-ordering below!
             </span>
         </div>
+          </>
+        ) : (
+          <h2 className={`${FONTS.title} text-5xl md:text-6xl`} style={{ color: INK }}>
+            Bring home the sparkle
+          </h2>
+        )}
       </div>
 
       {/* Product Card */}
       <div className="bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100">
         
         {/* Book Image & Details */}
-        <div className="bg-[#FFF0F5] p-8 text-center relative overflow-hidden group cursor-pointer">
+        <div className="p-8 text-center relative overflow-hidden group cursor-pointer" style={{ backgroundColor: CREAM }}>
           <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-pink-300 via-purple-300 to-yellow-300" />
           
           <div className="relative inline-block transform group-hover:scale-105 transition-transform duration-500 perspective-1000">
@@ -523,7 +757,7 @@ function PreOrderView({ userData, toSuccess }) {
           
           <div className="mt-6">
             <h3 className="text-xl font-bold text-slate-800">Piggy & Kay: A Winter Sparkle</h3>
-            <p className="text-slate-500 text-sm">Hardcover First Edition • Coming Jan 2026</p>
+            <p className="text-slate-500 text-sm">Hardcover First Edition • Ages 3–7</p>
           </div>
         </div>
 
@@ -595,7 +829,7 @@ function PreOrderView({ userData, toSuccess }) {
           <button 
             onClick={handleCheckout}
             disabled={isCheckingOut}
-            className="w-full bg-gradient-to-r from-pink-400 to-purple-400 hover:from-pink-300 hover:to-purple-300 disabled:from-gray-300 disabled:to-gray-300 text-white py-4 rounded-xl font-bold text-lg shadow-xl transform hover:-translate-y-1 transition-all duration-300 flex items-center justify-between px-6 group cursor-pointer no-underline"
+            className={`${BTN_PRIMARY} w-full disabled:bg-gray-400 py-4 text-lg flex items-center justify-between px-6 group cursor-pointer`}
           >
             <span>{isCheckingOut ? 'Creating checkout...' : 'Pre-order Now'}</span>
             <span className="bg-white/20 px-3 py-1 rounded-lg text-white font-mono group-hover:bg-white/30 transition-colors">

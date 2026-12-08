@@ -9,3 +9,60 @@ html, body, #root {
 body {
   @apply antialiased;
 }
+
+/* --- Hero: always exactly one screen tall so the CTA is never below the fold --- */
+.hero-fit {
+  height: 100vh;
+  height: 100svh;
+  min-height: 520px;
+  max-height: 1200px;
+}
+
+/* Lets the hero image size itself against the space left over (cqw / cqh units) */
+.fit-box {
+  container-type: size;
+}
+
+/* --- Snow --- */
+@keyframes snow-fall {
+  from { transform: translate3d(0, -10vh, 0); }
+  to { transform: translate3d(0, 110vh, 0); }
+}
+
+/* Illustration overlay: the moving element is full-size, so % = the illustration's own height */
+@keyframes illus-snow-fall {
+  from { transform: translate3d(0, -8%, 0); }
+  to { transform: translate3d(0, 104%, 0); }
+}
+
+@keyframes snow-sway {
+  0%, 100% { transform: translateX(calc(var(--sway, 12px) * -1)) rotate(-20deg); }
+  50% { transform: translateX(var(--sway, 12px)) rotate(20deg); }
+}
+
+.snow-fall { animation: snow-fall linear infinite; will-change: transform; }
+.illus-snow-fall { animation: illus-snow-fall linear infinite; will-change: transform; }
+.snow-sway { animation: snow-sway ease-in-out infinite; }
+
+/* --- Misc animations used by order/success views --- */
+@keyframes fall { 0% { transform: translateY(0); opacity: 0; } 10% { opacity: 0.8; } 100% { transform: translateY(100vh); opacity: 0; } }
+@keyframes gentle-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@keyframes cursor-sparkle { 0% { transform: scale(0) translate(0,0); opacity: 0; } 20% { opacity: 1; transform: scale(1); } 100% { transform: scale(0) translate(10px, 10px); opacity: 0; } }
+@keyframes spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.animate-fall { animation: fall linear infinite; }
+.animate-bounce-gentle { animation: gentle-bounce 3s infinite ease-in-out; }
+.animate-cursor-sparkle { animation: cursor-sparkle 0.8s forwards; }
+.animate-spin-slow { animation: spin-slow 8s linear infinite; }
+.perspective-1000 { perspective: 1000px; }
+
+/* Respect visitors who prefer less motion */
+@media (prefers-reduced-motion: reduce) {
+  .snow-layer { display: none; }
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
