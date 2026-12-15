@@ -24,7 +24,11 @@ const CREAM = '#FBF8EE';
 const INK = '#46648A'; // dusty blue from the cover lettering (5.7:1 on cream)
 // Primary button rose #C04D78 (from Piggy) — white text passes WCAG AA (4.6:1)
 
-const BOOK_PRICE = 20; // USD — must match api/create-checkout-session.js
+// USD — display only. Stripe charges the prices in api/create-checkout-session.js and server.js (keep all three in sync).
+const BOOK_PRICES = {
+  standard: { price: 24.99, label: 'Hardcover', note: 'Hardcover First Edition' },
+  signed: { price: 29.99, label: 'Signed Hardcover', note: 'Personally signed by Amanda' },
+};
 
 // TODO: fill in before launch — footer links only render when set
 const SITE_LINKS = {
@@ -312,7 +316,10 @@ const BuyBox = ({ onOrder, onWaitlist }) => (
       </h2>
       <p className="text-slate-600">Hardcover First Edition • Ages 3–7</p>
       <p className="text-3xl font-extrabold" style={{ color: INK }}>
-        ${BOOK_PRICE} <span className="text-base font-semibold text-slate-600">USD</span>
+        ${BOOK_PRICES.standard.price.toFixed(2)} <span className="text-base font-semibold text-slate-600">USD</span>
+      </p>
+      <p className="text-base font-semibold text-slate-700">
+        Signed copy ${BOOK_PRICES.signed.price.toFixed(2)}
       </p>
       <p className="text-sm text-slate-600 pb-2">Save 10% on 3+ copies • 15% on 5+ — perfect for gifting</p>
       <CtaButtons onOrder={onOrder} onWaitlist={onWaitlist} className="sm:justify-start" />
@@ -645,27 +652,41 @@ export default function App() {
 
 // --- SUB-COMPONENTS ---
 
+// Bulk discount tiers apply to the TOTAL number of copies across both editions
+const MAX_COPIES = 20;
+const getDiscountRate = (copies) => (copies >= 5 ? 0.15 : copies >= 3 ? 0.10 : 0);
+
 function PreOrderView({ userData, toSuccess, onBack }) {
-  const [quantity, setQuantity] = useState(1);
+  const [quantities, setQuantities] = useState({ standard: 1, signed: 0 });
   const [donation, setDonation] = useState(0);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState(null);
-  const basePrice = BOOK_PRICE;
 
-  const getDiscount = (qty) => {
-    if (qty >= 5) return 0.15;
-    if (qty >= 3) return 0.10;
-    return 0;
+  const copies = quantities.standard + quantities.signed;
+  const discountRate = getDiscountRate(copies);
+
+  const changeQty = (key, delta) => {
+    setQuantities(q => {
+      const next = Math.max(0, q[key] + delta);
+      const others = copies - q[key];
+      return { ...q, [key]: Math.min(next, MAX_COPIES - others) };
+    });
   };
 
-  const discountRate = getDiscount(quantity);
-  const subtotal = quantity * basePrice;
-  const discountAmount = subtotal * discountRate;
-  const total = (subtotal - discountAmount) + Number(donation);
+  // Money maths in cents, rounded per edition line — identical to the server so the total matches Stripe exactly
+  let subtotalCents = 0;
+  let discountCents = 0;
+  Object.entries(BOOK_PRICES).forEach(([key, e]) => {
+    const line = quantities[key] * Math.round(e.price * 100);
+    subtotalCents += line;
+    discountCents += Math.round(line * discountRate);
+  });
+  const total = (subtotalCents - discountCents) / 100 + Number(donation || 0);
 
   // Handle checkout: call backend to create Stripe session
   const handleCheckout = async (e) => {
     e.preventDefault();
+    if (copies < 1) return;
     setIsCheckingOut(true);
     setCheckoutError(null);
 
@@ -674,7 +695,7 @@ function PreOrderView({ userData, toSuccess, onBack }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          quantity,
+          items: quantities,
           donation: Number(donation)
         })
       });
@@ -757,40 +778,56 @@ function PreOrderView({ userData, toSuccess, onBack }) {
           
           <div className="mt-6">
             <h3 className="text-xl font-bold text-slate-800">Piggy & Kay: A Winter Sparkle</h3>
-            <p className="text-slate-500 text-sm">Hardcover First Edition • Ages 3–7</p>
+            <p className="text-slate-600 text-sm">Hardcover First Edition • Ages 3–7</p>
           </div>
         </div>
 
         {/* Controls */}
         <div className="p-6 md:p-8 space-y-6 md:space-y-8">
-          
+
           <div className="space-y-3">
-             <div className="flex justify-between items-center">
-               <label className="font-bold text-slate-700">How many copies would you like to reserve?</label>
+             <div className="flex justify-between items-center gap-2">
+               <h3 className="font-bold text-slate-700">Choose your copies</h3>
                {discountRate > 0 && (
-                 <span className="text-xs font-bold text-green-600 bg-green-100 px-2 py-1 rounded-full animate-pulse">
-                   {(discountRate * 100).toFixed(0)}% Savings Unlocked!
+                 <span className="text-xs font-bold text-green-800 bg-green-100 px-2 py-1 rounded-full">
+                   {(discountRate * 100).toFixed(0)}% off unlocked!
                  </span>
                )}
              </div>
-             
-             <div className="flex items-center gap-4 bg-slate-50 p-2 rounded-xl border border-slate-200">
-                <button 
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="w-10 h-10 rounded-lg bg-white shadow-sm flex items-center justify-center font-bold text-slate-600 hover:bg-pink-50 transition"
-                >-</button>
-                <div className="flex-1 text-center font-bold text-xl">{quantity}</div>
-                <button 
-                  onClick={() => setQuantity(Math.min(20, quantity + 1))}
-                  className="w-10 h-10 rounded-lg bg-white shadow-sm flex items-center justify-center font-bold text-slate-600 hover:bg-pink-50 transition"
-                >+</button>
-             </div>
-             
+
+             {Object.entries(BOOK_PRICES).map(([key, e]) => (
+               <div key={key} className={`flex items-center justify-between gap-3 p-3 rounded-2xl border-2 transition ${quantities[key] > 0 ? 'border-[#C04D78] bg-pink-50' : 'border-slate-200 bg-white'}`}>
+                 <div className="min-w-0">
+                   <p className="font-bold text-slate-800">{e.label}</p>
+                   <p className="text-sm text-slate-600">{e.note}</p>
+                   <p className="text-lg font-extrabold" style={{ color: INK }}>${e.price.toFixed(2)}</p>
+                 </div>
+                 <div className="flex items-center gap-2 shrink-0" role="group" aria-label={`${e.label} quantity`}>
+                   <button
+                     type="button"
+                     onClick={() => changeQty(key, -1)}
+                     disabled={quantities[key] === 0}
+                     aria-label={`Remove one ${e.label}`}
+                     className="w-10 h-10 rounded-lg bg-white border border-slate-200 shadow-sm flex items-center justify-center font-bold text-slate-700 hover:bg-pink-50 disabled:opacity-40 transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#C04D78]/30"
+                   >−</button>
+                   <span className="w-8 text-center font-bold text-xl" aria-live="polite">{quantities[key]}</span>
+                   <button
+                     type="button"
+                     onClick={() => changeQty(key, 1)}
+                     disabled={copies >= MAX_COPIES}
+                     aria-label={`Add one ${e.label}`}
+                     className="w-10 h-10 rounded-lg bg-white border border-slate-200 shadow-sm flex items-center justify-center font-bold text-slate-700 hover:bg-pink-50 disabled:opacity-40 transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#C04D78]/30"
+                   >+</button>
+                 </div>
+               </div>
+             ))}
+
+             <p className="text-xs text-slate-600">Discounts apply to the total number of copies, signed or not.</p>
              <div className="flex gap-2 text-xs">
-                <div className={`flex-1 p-2 rounded text-center transition-colors ${quantity >= 3 && quantity < 5 ? 'bg-green-100 text-green-700 font-bold border border-green-200' : 'bg-slate-100 text-slate-400'}`}>
+                <div className={`flex-1 p-2 rounded text-center transition-colors ${copies >= 3 && copies < 5 ? 'bg-green-100 text-green-800 font-bold border border-green-200' : 'bg-slate-100 text-slate-600'}`}>
                   Buy 3 get 10% off
                 </div>
-                <div className={`flex-1 p-2 rounded text-center transition-colors ${quantity >= 5 ? 'bg-green-100 text-green-700 font-bold border border-green-200' : 'bg-slate-100 text-slate-400'}`}>
+                <div className={`flex-1 p-2 rounded text-center transition-colors ${copies >= 5 ? 'bg-green-100 text-green-800 font-bold border border-green-200' : 'bg-slate-100 text-slate-600'}`}>
                   Buy 5 get 15% off
                 </div>
              </div>
@@ -828,10 +865,10 @@ function PreOrderView({ userData, toSuccess, onBack }) {
           {/* Checkout Button */}
           <button 
             onClick={handleCheckout}
-            disabled={isCheckingOut}
+            disabled={isCheckingOut || copies < 1}
             className={`${BTN_PRIMARY} w-full disabled:bg-gray-400 py-4 text-lg flex items-center justify-between px-6 group cursor-pointer`}
           >
-            <span>{isCheckingOut ? 'Creating checkout...' : 'Pre-order Now'}</span>
+            <span>{isCheckingOut ? 'Creating checkout...' : copies < 1 ? 'Add a copy to continue' : 'Pre-order Now'}</span>
             <span className="bg-white/20 px-3 py-1 rounded-lg text-white font-mono group-hover:bg-white/30 transition-colors">
               ${total.toFixed(2)}
             </span>

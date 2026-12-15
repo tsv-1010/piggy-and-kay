@@ -4,6 +4,14 @@ const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 
 const DEFAULT_FRONTEND = 'http://localhost:5173';
 
+// Prices in cents — must match BOOK_PRICES in src/App.jsx (that one is display only; this is what Stripe charges)
+const EDITION_PRICES = {
+  standard: { cents: 2499, label: 'Hardcover' },
+  signed: { cents: 2999, label: 'Signed Hardcover' },
+};
+
+const MAX_COPIES = 20;
+
 const setCors = (res) => {
   res.setHeader('Access-Control-Allow-Origin', process.env.FRONTEND_URL || DEFAULT_FRONTEND);
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
@@ -19,39 +27,46 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { quantity, donation } = req.body || {};
-    const qty = Number(quantity);
-    if (!Number.isInteger(qty) || qty < 1) {
-      return res.status(400).json({ error: 'Invalid quantity. Must be an integer >= 1.' });
+    const { items, donation } = req.body || {};
+
+    // items = { standard: n, signed: m } — prices always come from EDITION_PRICES, never from the client
+    const quantities = {};
+    let totalCopies = 0;
+    for (const key of Object.keys(EDITION_PRICES)) {
+      const n = Number(items && items[key] !== undefined ? items[key] : 0);
+      if (!Number.isInteger(n) || n < 0) {
+        return res.status(400).json({ error: `Invalid quantity for ${key}.` });
+      }
+      quantities[key] = n;
+      totalCopies += n;
+    }
+    if (totalCopies < 1 || totalCopies > MAX_COPIES) {
+      return res.status(400).json({ error: `Order must contain between 1 and ${MAX_COPIES} copies.` });
     }
 
-    const basePrice = 2000; // $20 in cents
-    const subtotal = qty * basePrice;
-    let discount = 0;
-
-    if (qty >= 5) {
-      discount = Math.round(subtotal * 0.15);
-    } else if (qty >= 3) {
-      discount = Math.round(subtotal * 0.10);
-    }
-
-    const bookPrice = subtotal - discount;
+    // Bulk discount tier is based on total copies across both editions
+    const discountRate = totalCopies >= 5 ? 0.15 : totalCopies >= 3 ? 0.10 : 0;
     const donationCents = Math.round((Number(donation) || 0) * 100);
 
-    const lineItems = [
-      {
-        price_data: {
-          currency: 'usd',
-          product_data: {
-            name: `Piggy & Kay: A Winter Sparkle (${qty} ${qty === 1 ? 'copy' : 'copies'})`,
-            description: `Pre-order ${qty} book${qty > 1 ? 's' : ''}${discount > 0 ? ` - ${qty >= 5 ? '15%' : '10%'} discount applied` : ''}`,
-            images: ['https://piggy-and-kay.vercel.app/images/PiggyKayWS_Cover.png'],
+    const lineItems = Object.entries(quantities)
+      .filter(([, n]) => n > 0)
+      .map(([key, n]) => {
+        const { cents, label } = EDITION_PRICES[key];
+        const lineSubtotal = n * cents;
+        const lineDiscount = Math.round(lineSubtotal * discountRate);
+        return {
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: `Piggy & Kay: A Winter Sparkle — ${label} (${n} ${n === 1 ? 'copy' : 'copies'})`,
+              description: `Pre-order${discountRate > 0 ? ` - ${Math.round(discountRate * 100)}% bulk discount applied` : ''}`,
+              images: ['https://piggy-and-kay.vercel.app/images/PiggyKayWS_Cover.png'],
+            },
+            unit_amount: lineSubtotal - lineDiscount,
           },
-          unit_amount: bookPrice,
-        },
-        quantity: 1,
-      },
-    ];
+          quantity: 1,
+        };
+      });
 
     if (donationCents > 0) {
       lineItems.push({

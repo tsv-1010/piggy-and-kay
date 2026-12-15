@@ -42,49 +42,60 @@ app.use(express.json());
  * 
  * Body:
  * {
- *   quantity: 1|3|5,
+ *   items: { standard: number, signed: number },
  *   donation: number (optional, in dollars)
  * }
  */
+// Prices in cents — must match BOOK_PRICES in src/App.jsx
+const EDITION_PRICES = {
+  standard: { cents: 2499, label: 'Hardcover' },
+  signed: { cents: 2999, label: 'Signed Hardcover' },
+};
+const MAX_COPIES = 20;
+
 app.post('/api/create-checkout-session', async (req, res) => {
   try {
-    const { quantity, donation } = req.body;
+    const { items, donation } = req.body;
 
-    // Validate quantity: accept any positive integer >= 1
-    const qty = Number(quantity);
-    if (!Number.isInteger(qty) || qty < 1) {
-      return res.status(400).json({ error: 'Invalid quantity. Must be an integer >= 1.' });
+    // Prices always come from EDITION_PRICES, never from the client
+    const quantities = {};
+    let totalCopies = 0;
+    for (const key of Object.keys(EDITION_PRICES)) {
+      const n = Number(items && items[key] !== undefined ? items[key] : 0);
+      if (!Number.isInteger(n) || n < 0) {
+        return res.status(400).json({ error: `Invalid quantity for ${key}.` });
+      }
+      quantities[key] = n;
+      totalCopies += n;
+    }
+    if (totalCopies < 1 || totalCopies > MAX_COPIES) {
+      return res.status(400).json({ error: `Order must contain between 1 and ${MAX_COPIES} copies.` });
     }
 
-    // Pricing logic
-    const basePrice = 2000; // $20 in cents
-    const subtotal = qty * basePrice;
-    let discount = 0;
-
-    if (qty >= 5) {
-      discount = Math.round(subtotal * 0.15); // 15% off
-    } else if (qty >= 3) {
-      discount = Math.round(subtotal * 0.10); // 10% off
-    }
-
-    const bookPrice = subtotal - discount; // Price after discount in cents
+    // Bulk discount tier is based on total copies across both editions
+    const discountRate = totalCopies >= 5 ? 0.15 : totalCopies >= 3 ? 0.10 : 0;
     const donationCents = Math.round((Number(donation) || 0) * 100);
 
-    // Build line items for Stripe Checkout
-    const lineItems = [
-      {
-        price_data: {
-          currency: 'usd',
-          product_data: {
-            name: `Piggy & Kay: A Winter Sparkle (${qty} ${qty === 1 ? 'copy' : 'copies'})`,
-            description: `Pre-order ${qty} book${qty > 1 ? 's' : ''}${discount > 0 ? ` - ${qty >= 5 ? '15%' : '10%'} discount applied` : ''}`,
-            images: ['https://via.placeholder.com/400x300?text=Piggy+and+Kay'],
+    // Build line items for Stripe Checkout (one per edition ordered)
+    const lineItems = Object.entries(quantities)
+      .filter(([, n]) => n > 0)
+      .map(([key, n]) => {
+        const { cents, label } = EDITION_PRICES[key];
+        const lineSubtotal = n * cents;
+        const lineDiscount = Math.round(lineSubtotal * discountRate);
+        return {
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: `Piggy & Kay: A Winter Sparkle — ${label} (${n} ${n === 1 ? 'copy' : 'copies'})`,
+              description: `Pre-order${discountRate > 0 ? ` - ${Math.round(discountRate * 100)}% bulk discount applied` : ''}`,
+              images: ['https://piggy-and-kay.vercel.app/images/PiggyKayWS_Cover.png'],
+            },
+            unit_amount: lineSubtotal - lineDiscount,
           },
-          unit_amount: bookPrice,
-        },
-        quantity: 1,
-      },
-    ];
+          quantity: 1,
+        };
+      });
 
     // Add donation as separate line item if provided
     if (donationCents > 0) {
